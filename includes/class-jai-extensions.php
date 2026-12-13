@@ -12,6 +12,7 @@ class JAI_Extensions {
     const MAX_ITEMS = 250;
     const REMOVAL_OPTION = 'jai_extension_removal_enabled';
     const ZIP_OPTION = 'jai_extension_zip_enabled';
+    const UPDATE_OPTION = 'jai_extension_update_enabled';
     const MAX_BACKUP_BYTES = 16 * 1024 * 1024;
     const MAX_BACKUP_FILES = 4000;
 
@@ -21,6 +22,10 @@ class JAI_Extensions {
 
     public static function zip_enabled() {
         return self::enabled() && 'yes' === get_option( self::ZIP_OPTION, 'no' );
+    }
+
+    public static function update_enabled() {
+        return self::enabled() && 'yes' === get_option( self::UPDATE_OPTION, 'no' );
     }
 
     public static function protected_plugin( $file, $agent_file ) {
@@ -47,14 +52,14 @@ class JAI_Extensions {
         return $slug;
     }
 
-    private static function valid_kind( $kind ) {
+    public static function valid_kind( $kind ) {
         if ( 'plugin' !== $kind && 'theme' !== $kind ) {
             return new WP_Error( 'jai_bad_extension_kind', 'Extension type must be plugin or theme.', array( 'status' => 400 ) );
         }
         return $kind;
     }
 
-    private static function load_installer_files( $kind ) {
+    public static function load_installer_files( $kind ) {
         require_once ABSPATH . 'wp-admin/includes/plugin.php';
         require_once ABSPATH . 'wp-admin/includes/file.php';
         require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
@@ -66,7 +71,7 @@ class JAI_Extensions {
         }
     }
 
-    private static function check_write_access( $kind, $confirmed, $operation ) {
+    public static function check_write_access( $kind, $confirmed, $operation ) {
         if ( true !== $confirmed ) {
             return new WP_Error( 'jai_extension_confirmation_required', 'Explicit confirmation of this site and extension is required.', array( 'status' => 403 ) );
         }
@@ -82,7 +87,7 @@ class JAI_Extensions {
         return true;
     }
 
-    private static function plugin_file( $slug ) {
+    public static function plugin_file( $slug ) {
         self::load_installer_files( 'plugin' );
         $found = array();
         foreach ( get_plugins() as $file => $data ) {
@@ -111,7 +116,7 @@ class JAI_Extensions {
         return $link;
     }
 
-    private static function api_details( $kind, $slug ) {
+    public static function api_details( $kind, $slug ) {
         self::load_installer_files( $kind );
         if ( 'plugin' === $kind ) {
             $api = plugins_api( 'plugin_information', array( 'slug' => $slug, 'fields' => array( 'sections' => false ) ) );
@@ -140,6 +145,8 @@ class JAI_Extensions {
         if ( ! function_exists( 'get_plugins' ) ) {
             require_once ABSPATH . 'wp-admin/includes/plugin.php';
         }
+        $plugin_updates = get_site_transient( 'update_plugins' );
+        $theme_updates = get_site_transient( 'update_themes' );
         $installed_plugins = array();
         foreach ( get_plugins() as $file => $plugin ) {
             $installed_plugins[] = array(
@@ -150,6 +157,7 @@ class JAI_Extensions {
                 'active' => is_plugin_active( $file ),
                 'protected' => self::protected_plugin( $file, plugin_basename( JAI_AGENT_FILE ) ),
                 'requires_plugins' => array_values( self::dependency_slugs( $plugin['RequiresPlugins'] ?? '' ) ),
+                'available_update' => $plugin_updates->response[$file]->new_version ?? null,
             );
         }
         $installed_themes = array();
@@ -161,6 +169,7 @@ class JAI_Extensions {
                 'version' => $theme->get( 'Version' ),
                 'active' => $active_theme === $slug,
                 'parent' => $theme->get( 'Template' ),
+                'available_update' => $theme_updates->response[$slug]['new_version'] ?? null,
             );
         }
         return rest_ensure_response( array(
@@ -168,6 +177,7 @@ class JAI_Extensions {
             'enabled_by_site_admin' => self::enabled(),
             'removal_enabled_by_site_admin' => self::removal_enabled(),
             'custom_zip_enabled_by_site_admin' => self::zip_enabled(),
+            'update_enabled_by_site_admin' => self::update_enabled(),
             'multisite_supported' => ! is_multisite(),
             'plugins' => array_slice( $installed_plugins, 0, self::MAX_ITEMS ),
             'themes' => array_slice( $installed_themes, 0, self::MAX_ITEMS ),
@@ -176,7 +186,8 @@ class JAI_Extensions {
                 'activate_installed' => true,
                 'delete' => true,
                 'deactivate' => true,
-                'update' => false,
+                'update' => true,
+                'rollback' => true,
                 'custom_zip' => true,
                 'custom_url' => false,
             ),
@@ -314,7 +325,7 @@ class JAI_Extensions {
         return rest_ensure_response( array( 'file' => $file, 'active' => false, 'changed' => true, 'backup_id' => $backup['change_id'] ) );
     }
 
-    private static function backup_extension( $kind, $relative, $root ) {
+    public static function snapshot_extension( $kind, $relative, $root ) {
         $base = realpath( $root );
         $target = $root . '/' . $relative;
         $real = realpath( $target );
@@ -355,8 +366,15 @@ class JAI_Extensions {
         if ( ! count( $files ) ) {
             return new WP_Error( 'jai_extension_backup_empty', 'No extension files could be backed up.', array( 'status' => 409 ) );
         }
-        $payload = array( 'kind' => $kind, 'relative' => $relative, 'directories' => $dirs, 'files' => $files );
-        $backup = JAI_Backups::create_payload( 'extension_files', 0, $payload, 'extension_delete' );
+        sort( $dirs, SORT_STRING );
+        ksort( $files, SORT_STRING );
+        return array( 'kind' => $kind, 'relative' => $relative, 'directories' => $dirs, 'files' => $files );
+    }
+
+    public static function backup_extension( $kind, $relative, $root, $operation = 'extension_delete' ) {
+        $payload = self::snapshot_extension( $kind, $relative, $root );
+        if ( is_wp_error( $payload ) ) { return $payload; }
+        $backup = JAI_Backups::create_payload( 'extension_files', 0, $payload, $operation );
         if ( is_wp_error( $backup ) ) { return $backup; }
         $verified = JAI_Backups::get_payload( $backup['change_id'], 'extension_files' );
         if ( is_wp_error( $verified ) ) { return $verified; }
@@ -401,6 +419,9 @@ class JAI_Extensions {
             }
             $relative = $slug;
             $root = get_theme_root( $slug );
+            if ( realpath( $root ) !== realpath( get_theme_root() ) ) {
+                return new WP_Error( 'jai_extension_destination', 'Only the default theme root supports file rollback.', array( 'status' => 409 ) );
+            }
         }
         // Only direct filesystem mode: no credential prompts in an authenticated REST call.
         if ( 'direct' !== get_filesystem_method( array(), $root ) || ! WP_Filesystem() ) {
@@ -413,10 +434,12 @@ class JAI_Extensions {
         if ( is_wp_error( $result ) || true !== $result || file_exists( $root . '/' . $relative ) ) {
             return new WP_Error( 'jai_extension_delete_failed', 'Deletion not verified; inspect current state before retrying.', array( 'status' => 502, 'backup_id' => $backup['change_id'] ) );
         }
-        return rest_ensure_response( array( 'type' => $kind, 'slug' => $slug, 'deleted' => true, 'backup_id' => $backup['change_id'], 'backup_scope' => 'files_only' ) );
+        $marked = JAI_Extension_Updates::mark_after( $backup['change_id'], JAI_Extension_Updates::missing_hash() );
+        if ( is_wp_error( $marked ) ) { return $marked; }
+        return rest_ensure_response( array( 'type' => $kind, 'slug' => $slug, 'deleted' => true, 'backup_id' => $backup['change_id'], 'backup_scope' => 'files_only', 'revision_hash' => JAI_Extension_Updates::missing_hash() ) );
     }
 
-    private static function custom_zip_gate( $kind, $slug, $confirmed ) {
+    public static function custom_zip_gate( $kind, $slug, $confirmed ) {
         $type = self::valid_kind( $kind );
         if ( is_wp_error( $type ) ) { return $type; }
         $slug = self::valid_slug( $slug );

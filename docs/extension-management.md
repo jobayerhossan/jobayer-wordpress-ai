@@ -10,7 +10,7 @@ Implemented in Jobayer AI Agent v0.8.0; deploy this WP plugin and the Node MCP i
 - Activate an already installed plugin or theme after explicit approval.
 - Deactivate an installed plugin after separate approval and removal opt-in; blocks the MCP and active declared dependents.
 - Delete inactive plugins/themes after separate approval and removal opt-in, with a verified encrypted file snapshot. Blocks active plugins/themes, required parents, declared dependencies, symlinks, ambiguous plugin directories, MCP connectors, and plugins with uninstall routines.
-- Inspect and install approved custom plugin/theme ZIPs from trusted HTTPS download hosts, with separate opt-in and matching SHA-256. New installations only, never overwrite or activate. No updates, arbitrary download hosts, shell commands or repository code execution. Automated extension restore is not yet implemented.
+- Inspect and install approved custom plugin/theme ZIPs from trusted HTTPS download hosts, with separate opt-in and matching SHA-256. New installations only, never overwrite or activate. Separate update/rollback opt-in supports official updates matching the WordPress update inventory, custom replacement and encrypted file restoration. No arbitrary download hosts, shell commands or repository code execution.
 
 ## Three independent security gates
 
@@ -56,3 +56,18 @@ If WordPress.org is unavailable or Hostinger filesystem permissions prevent inst
 ## WooCommerce staging
 
 For the staging alias honored-khaki-swallow-85-hostingersite-com, list installed extensions, inspect the official woocommerce slug, then install/activate ONLY after specific approval. Verify the site reports a WooCommerce version in a subsequent site_info request. Payment, shipping and catalog setup are separate operations.
+
+## Updates, replacement and rollback (Phase 4)
+
+Enable the independent administrator update/rollback checkbox and server JAI_ALLOW_EXTENSION_UPDATES=true. Custom replacement additionally requires the custom ZIP permissions and exact source host. Inventory reports cached available versions, not guaranteed fresh results: refresh WordPress updates before official preview if needed.
+
+- extensions/revision: type and slug; returns installed version and current file revision hash (or missing-state hash).
+- extensions/update/preview: type, slug, mode=official or custom, source_url only for custom mode. Returns package SHA-256 and current revision hash, without modifying files.
+- extensions/update/replace: type, slug, mode, optional custom source_url, expected_sha256, expected_revision_hash, confirmed=true.
+- extensions/rollback: type, slug, backup_id, expected_revision_hash, confirmed=true. Restores an unused backup matching its recorded post-change state.
+
+Review package provenance and contents separately. Approve the exact website, extension, package SHA-256 and installed revision. Official updates must match WordPress's cached update inventory and WordPress.org directory metadata; custom replacement requires the same primary entry filename and directory slug. Deactivate a plugin (including declared active dependents) or switch away from the active theme/parent before replacement. The same constraints apply to rollback, including stale active-plugin records. The Agent and protected MCP connectors cannot be remotely replaced.
+
+The transaction requires direct filesystem access and private system temporary storage on the same filesystem as the extension. It materializes and verifies the incoming files, verifies an encrypted snapshot of the old files, rechecks current revision, then swaps directories/files with renames. If immediate verification fails, it attempts to restore the previous file state. A fatal termination, disk failure or concurrent admin edit can still require manual recovery. Do not edit the extension concurrently in WordPress or FTP. Maximum reversible file contents: 16 MiB and 4,000 entries; replacement supports directory-based packages and the default theme root. Restored files use normal filesystem permissions; original modes, ownership, timestamps and database changes are not restored. Backups created before post-change revision recording are not eligible for automatic rollback. Full site backup recommended.
+
+Successful deletion records the missing-state revision for restoration. Rollback does not reactivate anything or undo database migrations, hooks or settings. Reactivate/switch separately only after approval, then verify site health. An ambiguous failure must be inspected before retrying. If immediate recovery cannot be verified, stop and use the backup; private temporary files may remain for manual recovery.

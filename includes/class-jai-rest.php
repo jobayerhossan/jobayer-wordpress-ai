@@ -50,6 +50,10 @@ class JAI_REST {
         self::route( '/extensions/delete', 'extensions_delete' );
         self::route( '/extensions/zip/inspect', 'extensions_zip_inspect' );
         self::route( '/extensions/zip/install', 'extensions_zip_install' );
+        self::route( '/extensions/revision', 'extensions_revision' );
+        self::route( '/extensions/update/preview', 'extensions_update_preview' );
+        self::route( '/extensions/update/replace', 'extensions_update_replace' );
+        self::route( '/extensions/rollback', 'extensions_rollback' );
 
         self::route( '/elementor/document/get', 'elementor_get_document' );
         self::route( '/elementor/document/create', 'elementor_create_document' );
@@ -137,6 +141,7 @@ class JAI_REST {
                 'extension_management_enabled' => JAI_Extensions::enabled(),
                 'extension_wordpress_org_only' => ! JAI_Extensions::zip_enabled(),
                 'extension_custom_zip_enabled' => JAI_Extensions::zip_enabled(),
+                'extension_update_enabled' => JAI_Extensions::update_enabled(),
                 'extension_removal_enabled' => JAI_Extensions::removal_enabled(),
                 'woocommerce_products' => false,
                 'acf_write' => false,
@@ -263,6 +268,26 @@ class JAI_REST {
     public static function extensions_zip_install( WP_REST_Request $r ) {
         $p = self::json( $r );
         return JAI_Extensions::install_custom_zip( $p['type'] ?? '', $p['slug'] ?? '', $p['source_url'] ?? '', $p['expected_sha256'] ?? '', $p['confirmed'] ?? false );
+    }
+
+    public static function extensions_revision( WP_REST_Request $r ) {
+        $p = self::json( $r );
+        return JAI_Extension_Updates::revision( $p['type'] ?? '', $p['slug'] ?? '' );
+    }
+
+    public static function extensions_update_preview( WP_REST_Request $r ) {
+        $p = self::json( $r );
+        return JAI_Extension_Updates::preview( $p['type'] ?? '', $p['slug'] ?? '', $p['mode'] ?? '', $p['source_url'] ?? '' );
+    }
+
+    public static function extensions_update_replace( WP_REST_Request $r ) {
+        $p = self::json( $r );
+        return JAI_Extension_Updates::replace( $p['type'] ?? '', $p['slug'] ?? '', $p['mode'] ?? '', $p['source_url'] ?? '', $p['expected_sha256'] ?? '', $p['expected_revision_hash'] ?? '', $p['confirmed'] ?? false );
+    }
+
+    public static function extensions_rollback( WP_REST_Request $r ) {
+        $p = self::json( $r );
+        return JAI_Extension_Updates::rollback( $p['type'] ?? '', $p['slug'] ?? '', $p['backup_id'] ?? '', $p['expected_revision_hash'] ?? '', $p['confirmed'] ?? false );
     }
 
     public static function elementor_get_document( WP_REST_Request $r ) {

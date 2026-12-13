@@ -28,6 +28,7 @@ require_once JAI_AGENT_DIR . 'includes/class-jai-media.php';
 require_once JAI_AGENT_DIR . 'includes/class-jai-elementor.php';
 require_once JAI_AGENT_DIR . 'includes/class-jai-extension-zip.php';
 require_once JAI_AGENT_DIR . 'includes/class-jai-extensions.php';
+require_once JAI_AGENT_DIR . 'includes/class-jai-extension-updates.php';
 require_once JAI_AGENT_DIR . 'includes/class-jai-registry.php';
 require_once JAI_AGENT_DIR . 'includes/class-jai-rest.php';
 require_once JAI_AGENT_DIR . 'includes/class-jai-registry-rest.php';
