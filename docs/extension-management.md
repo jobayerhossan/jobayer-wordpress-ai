@@ -10,7 +10,7 @@ Implemented in Jobayer AI Agent v0.8.0; deploy this WP plugin and the Node MCP i
 - Activate an already installed plugin or theme after explicit approval.
 - Deactivate an installed plugin after separate approval and removal opt-in; blocks the MCP and active declared dependents.
 - Delete inactive plugins/themes after separate approval and removal opt-in, with a verified encrypted file snapshot. Blocks active plugins/themes, required parents, declared dependencies, symlinks, ambiguous plugin directories, MCP connectors, and plugins with uninstall routines.
-- No updates, custom ZIPs, arbitrary download URLs, shell commands or repository code execution. Automated extension restore is not yet implemented.
+- Inspect and install approved custom plugin/theme ZIPs from trusted HTTPS download hosts, with separate opt-in and matching SHA-256. New installations only, never overwrite or activate. No updates, arbitrary download hosts, shell commands or repository code execution. Automated extension restore is not yet implemented.
 
 ## Three independent security gates
 
@@ -30,12 +30,22 @@ All requests are signed POST to /wp-json/jobayer-ai/v1/<route>:
 - extensions/activate: JSON type=plugin, slug=woocommerce, confirmed=true.
 - extensions/deactivate: JSON slug=woocommerce, confirmed=true.
 - extensions/delete: JSON type=theme, slug=astra, confirmed=true. Only inactive, non-required themes or plugins are eligible.
+- extensions/zip/inspect: JSON type, slug, source_url. Returns SHA-256 and archive details without installing.
+- extensions/zip/install: JSON type, slug, source_url, expected_sha256, confirmed=true. Installs a new inactive extension.
+
+## Custom package workflow
+
+Enable the independent custom ZIP checkbox in Tools → Jobayer AI Agent. The MCP server also needs JAI_ALLOW_CUSTOM_EXTENSION_ZIPS=true and an exact JAI_EXTENSION_ZIP_ALLOWED_HOSTS list, in addition to its usual write flag and site allowlist. Use only package sources controlled or trusted by the site owner. Preview a package first, review its source code independently, then approve its exact checksum and destination. Install downloads again and verifies the same SHA-256. Activate separately only after approval.
+
+ZIP constraints: 20 MiB compressed, 64 MiB expanded, 16 MiB per file, 4,000 entries, one exact slug-named root directory. Only conservative ASCII paths; hidden files, unsafe paths, case collisions, symlinks, special files, encrypted entries and server config files are refused. Archive integrity, WordPress plugin/theme headers and PHP tokenizer checks are required. Child themes need an installed parent. Packages are fetched over HTTPS with WordPress safe HTTP APIs and no redirects; direct filesystem mode is required for installation. Existing destinations and protected connector directories are refused.
+
+Archive and tokenizer checks do not detect malicious code or all PHP runtime failures. Only trusted packages should be approved. Do not retry ambiguous requests automatically; check installed state. No upload into the Media Library or automatic activation. Temporary files are removed after inspection/installation.
 
 ## Removal boundaries
 
 Deletion requires direct WordPress filesystem access and a successful encrypted backup readback before core deletion. Backup limit: 16 MiB raw content and 4,000 entries. Larger packages, symlinked paths, and plugins with uninstall routines are refused. Deactivation saves an activation-state snapshot, not plugin files or data. Neither snapshot covers the database or third-party hook effects. Automated restoration is planned separately; take a full site backup before removal. WordPress declared dependencies and theme inheritance are checked; undocumented third-party dependencies cannot be guaranteed. Avoid simultaneous admin changes; verify website health and inventory after each operation. Never retry uncertain writes automatically.
 
-The theme equivalent uses type=theme with a WordPress.org theme slug such as astra. No arbitrary package source URL is accepted. Site opt-in and MCP site allowlist are required for writes.
+The official-directory theme equivalent uses type=theme with a WordPress.org theme slug such as astra. Custom sources are only accepted by the dedicated ZIP routes. Site opt-in and MCP site allowlist are required for writes.
 
 ## Deployment and release
 

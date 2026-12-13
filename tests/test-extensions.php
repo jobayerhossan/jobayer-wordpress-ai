@@ -9,9 +9,11 @@ class WP_Error {
 function is_wp_error( $v ) { return $v instanceof WP_Error; }
 $GLOBALS['jai_test_enabled'] = 'no';
 $GLOBALS['jai_test_removal'] = 'no';
+$GLOBALS['jai_test_zip'] = 'no';
 function get_option( $key, $default = false ) {
     if ( 'jai_extension_management_enabled' === $key ) { return $GLOBALS['jai_test_enabled']; }
     if ( 'jai_extension_removal_enabled' === $key ) { return $GLOBALS['jai_test_removal']; }
+    if ( 'jai_extension_zip_enabled' === $key ) { return $GLOBALS['jai_test_zip']; }
     return $default;
 }
 function is_multisite() { return false; }
@@ -52,6 +54,16 @@ check( JAI_Extensions::protected_plugin( 'custom-agent/secondary.php', 'custom-a
 check( JAI_Extensions::protected_plugin( 'onemcp-pro/onemcp-pro.php', 'custom-agent/jobayer-ai-agent.php' ), 'Protect other known MCP connector' );
 check( ! JAI_Extensions::protected_plugin( 'woocommerce/woocommerce.php', 'custom-agent/jobayer-ai-agent.php' ), 'Unrelated plugin not protected by name' );
 check( array_values( JAI_Extensions::dependency_slugs( 'woocommerce, elementor, ' ) ) === array( 'woocommerce', 'elementor' ), 'Parse declared dependencies' );
+check( ! JAI_Extensions::zip_enabled(), 'Custom ZIP disabled separately' );
+$v = JAI_Extensions::inspect_custom_zip( 'theme', 'custom-demo', 'https://downloads.example.com/demo.zip' );
+check( is_wp_error( $v ) && 'jai_extension_zip_disabled' === $v->get_error_code(), 'ZIP preview requires independent opt-in' );
+$v = JAI_Extensions::install_custom_zip( 'theme', 'custom-demo', 'https://downloads.example.com/demo.zip', str_repeat( 'a', 64 ), false );
+check( is_wp_error( $v ) && 'jai_extension_confirmation_required' === $v->get_error_code(), 'ZIP install requires confirmation' );
+$GLOBALS['jai_test_zip'] = 'yes';
+check( JAI_Extensions::zip_enabled(), 'Custom ZIP separately enabled' );
+$v = JAI_Extensions::install_custom_zip( 'theme', 'custom-demo', 'https://downloads.example.com/demo.zip', 'invalid', true );
+check( is_wp_error( $v ) && 'jai_zip_expected_hash' === $v->get_error_code(), 'ZIP requires SHA-256 before installation' );
 $GLOBALS['jai_test_enabled'] = 'no';
 check( ! JAI_Extensions::removal_enabled(), 'Primary opt-in still required' );
+check( ! JAI_Extensions::zip_enabled(), 'Primary opt-in still required for ZIP' );
 echo "All guardrail tests passed.\n";

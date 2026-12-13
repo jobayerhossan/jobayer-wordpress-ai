@@ -2,21 +2,25 @@
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 /**
- * Site-owner opt-in for narrowly scoped WordPress.org plugin/theme management.
+ * Site-owner opt-in for narrowly scoped plugin/theme management.
  * The REST permission callback also requires a fresh HMAC signature.
  *
- * No arbitrary ZIP URLs, local files, updates or
- * custom-plugin/theme source installs are available here.
+ * Custom packages require an independent opt-in and validated SHA-256. No updates here.
  */
 class JAI_Extensions {
     const OPTION = 'jai_extension_management_enabled';
     const MAX_ITEMS = 250;
     const REMOVAL_OPTION = 'jai_extension_removal_enabled';
+    const ZIP_OPTION = 'jai_extension_zip_enabled';
     const MAX_BACKUP_BYTES = 16 * 1024 * 1024;
     const MAX_BACKUP_FILES = 4000;
 
     public static function removal_enabled() {
         return self::enabled() && 'yes' === get_option( self::REMOVAL_OPTION, 'no' );
+    }
+
+    public static function zip_enabled() {
+        return self::enabled() && 'yes' === get_option( self::ZIP_OPTION, 'no' );
     }
 
     public static function protected_plugin( $file, $agent_file ) {
@@ -163,6 +167,7 @@ class JAI_Extensions {
             'site_url' => site_url(),
             'enabled_by_site_admin' => self::enabled(),
             'removal_enabled_by_site_admin' => self::removal_enabled(),
+            'custom_zip_enabled_by_site_admin' => self::zip_enabled(),
             'multisite_supported' => ! is_multisite(),
             'plugins' => array_slice( $installed_plugins, 0, self::MAX_ITEMS ),
             'themes' => array_slice( $installed_themes, 0, self::MAX_ITEMS ),
@@ -172,7 +177,7 @@ class JAI_Extensions {
                 'delete' => true,
                 'deactivate' => true,
                 'update' => false,
-                'custom_zip' => false,
+                'custom_zip' => true,
                 'custom_url' => false,
             ),
         ) );
@@ -409,6 +414,126 @@ class JAI_Extensions {
             return new WP_Error( 'jai_extension_delete_failed', 'Deletion not verified; inspect current state before retrying.', array( 'status' => 502, 'backup_id' => $backup['change_id'] ) );
         }
         return rest_ensure_response( array( 'type' => $kind, 'slug' => $slug, 'deleted' => true, 'backup_id' => $backup['change_id'], 'backup_scope' => 'files_only' ) );
+    }
+
+    private static function custom_zip_gate( $kind, $slug, $confirmed ) {
+        $type = self::valid_kind( $kind );
+        if ( is_wp_error( $type ) ) { return $type; }
+        $slug = self::valid_slug( $slug );
+        if ( is_wp_error( $slug ) ) { return $slug; }
+        $gate = self::check_write_access( $kind, $confirmed, 'plugin' === $kind ? 'plugin_install' : 'theme_install' );
+        if ( is_wp_error( $gate ) ) { return $gate; }
+        if ( ! self::zip_enabled() ) {
+            return new WP_Error( 'jai_extension_zip_disabled', 'Separate site administrator opt-in for custom ZIP packages is required.', array( 'status' => 403 ) );
+        }
+        if ( 'plugin' === $kind && self::protected_plugin( $slug . '/placeholder.php', plugin_basename( JAI_AGENT_FILE ) ) ) {
+            return new WP_Error( 'jai_agent_self_management', 'Cannot install a package into a protected MCP connector directory.', array( 'status' => 403 ) );
+        }
+        return true;
+    }
+
+    private static function custom_destination( $kind, $slug ) {
+        self::load_installer_files( $kind );
+        $root = 'plugin' === $kind ? WP_PLUGIN_DIR : get_theme_root();
+        $target = $root . '/' . $slug;
+        if ( ! is_dir( $root ) || is_link( $root ) || ! is_writable( $root ) ) {
+            return new WP_Error( 'jai_zip_destination', 'Extension root is not a writable, non-symlink directory.', array( 'status' => 409 ) );
+        }
+        if ( file_exists( $target ) || is_link( $target ) ||
+            ( 'plugin' === $kind && ( file_exists( $root . '/' . $slug . '.php' ) || is_link( $root . '/' . $slug . '.php' ) ) ) ||
+            ( 'theme' === $kind && wp_get_theme( $slug )->exists() ) ) {
+            return new WP_Error( 'jai_extension_already_installed', 'Destination already exists. Custom ZIP installation cannot replace files.', array( 'status' => 409 ) );
+        }
+        if ( 'plugin' === $kind ) {
+            $existing = self::plugin_file( $slug );
+            if ( is_wp_error( $existing ) ) { return $existing; }
+            if ( '' !== $existing ) {
+                return new WP_Error( 'jai_extension_already_installed', 'Plugin already exists.', array( 'status' => 409 ) );
+            }
+        }
+        return $root;
+    }
+
+    public static function inspect_custom_zip( $kind, $slug, $url ) {
+        // Preview downloads into a temporary file only; it does not install or execute code.
+        $gate = self::custom_zip_gate( $kind, $slug, true );
+        if ( is_wp_error( $gate ) ) { return $gate; }
+        $tmp = JAI_Extension_Zip::download( $url );
+        if ( is_wp_error( $tmp ) ) { return $tmp; }
+        try {
+            $details = JAI_Extension_Zip::inspect( $tmp, $kind, $slug );
+            if ( is_wp_error( $details ) ) { return $details; }
+            $destination = self::custom_destination( $kind, $slug );
+            $details['can_install_new'] = ! is_wp_error( $destination );
+            $details['destination_status'] = is_wp_error( $destination ) ? $destination->get_error_code() : 'available';
+            $details['would_change_site'] = false;
+            return rest_ensure_response( $details );
+        } finally {
+            @unlink( $tmp );
+        }
+    }
+
+    public static function install_custom_zip( $kind, $slug, $url, $expected_hash, $confirmed ) {
+        $gate = self::custom_zip_gate( $kind, $slug, $confirmed );
+        if ( is_wp_error( $gate ) ) { return $gate; }
+        if ( ! is_string( $expected_hash ) || ! preg_match( '/^[a-f0-9]{64}$/D', $expected_hash ) ) {
+            return new WP_Error( 'jai_zip_expected_hash', 'A previously inspected SHA-256 is required.', array( 'status' => 400 ) );
+        }
+        $root = self::custom_destination( $kind, $slug );
+        if ( is_wp_error( $root ) ) { return $root; }
+        if ( 'direct' !== get_filesystem_method( array(), $root ) || ! WP_Filesystem() ) {
+            return new WP_Error( 'jai_extension_filesystem', 'Direct WordPress filesystem access is required.', array( 'status' => 409 ) );
+        }
+        if ( ! WP_Upgrader::create_lock( 'jai_custom_extension', 120 ) ) {
+            return new WP_Error( 'jai_zip_install_locked', 'Another custom extension installation is in progress.', array( 'status' => 409 ) );
+        }
+        $tmp = null;
+        try {
+            $tmp = JAI_Extension_Zip::download( $url );
+            if ( is_wp_error( $tmp ) ) { return $tmp; }
+            $actual_hash = hash_file( 'sha256', $tmp );
+            if ( ! is_string( $actual_hash ) || ! hash_equals( $expected_hash, $actual_hash ) ) {
+                return new WP_Error( 'jai_zip_hash_mismatch', 'The downloaded ZIP differs from the approved SHA-256; installation refused.', array( 'status' => 409 ) );
+            }
+            $details = JAI_Extension_Zip::inspect( $tmp, $kind, $slug );
+            if ( is_wp_error( $details ) ) { return $details; }
+            if ( 'theme' === $kind && ! empty( $details['details']['parent'] ) ) {
+                $parent = $details['details']['parent'];
+                if ( is_wp_error( self::valid_slug( $parent ) ) || $parent === $slug || ! wp_get_theme( $parent )->exists() ) {
+                    return new WP_Error( 'jai_zip_parent_missing', 'Install the valid parent theme separately first.', array( 'status' => 409 ) );
+                }
+            }
+            $root = self::custom_destination( $kind, $slug );
+            if ( is_wp_error( $root ) ) { return $root; }
+            // Core installer uses the inspected local file, never re-downloads the package.
+            // Do not request overwrite or activation.
+            $skin = new WP_Ajax_Upgrader_Skin();
+            $upgrader = 'plugin' === $kind ? new Plugin_Upgrader( $skin ) : new Theme_Upgrader( $skin );
+            $ok = $upgrader->install( $tmp, array( 'overwrite_package' => false ) );
+            if ( is_wp_error( $ok ) ) { return $ok; }
+            if ( is_wp_error( $skin->result ) ) { return $skin->result; }
+            if ( $skin->get_errors()->has_errors() || ! $ok ) {
+                return new WP_Error( 'jai_zip_install_failed', 'WordPress installer failed; inspect installed extensions before retrying.', array( 'status' => 502 ) );
+            }
+            if ( 'plugin' === $kind ) {
+                wp_clean_plugins_cache( true );
+                $file = self::plugin_file( $slug );
+                $installed = ! is_wp_error( $file ) && '' !== $file && $file === $details['details']['entry'];
+                $active = $installed && is_plugin_active( $file );
+            } else {
+                wp_clean_themes_cache( true );
+                $theme = wp_get_theme( $slug );
+                $installed = $theme->exists() && ! $theme->errors();
+                $active = get_stylesheet() === $slug;
+            }
+            if ( ! $installed || $active ) {
+                return new WP_Error( 'jai_zip_install_unverified', 'Expected inactive extension could not be verified. Inspect the site; do not automatically retry.', array( 'status' => 502 ) );
+            }
+            return rest_ensure_response( array_merge( $details, array( 'installed' => true, 'active' => false, 'site_url' => site_url() ) ) );
+        } finally {
+            if ( is_string( $tmp ) ) { @unlink( $tmp ); }
+            WP_Upgrader::release_lock( 'jai_custom_extension' );
+        }
     }
 
     public static function install( $kind, $slug, $activate, $confirmed ) {

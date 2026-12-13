@@ -99,6 +99,9 @@ class JAI_Admin {
             current_user_can( 'delete_themes' ) && isset( $_POST['allow_extension_removal'] ) &&
             '1' === (string) wp_unslash( $_POST['allow_extension_removal'] );
         update_option( JAI_Extensions::REMOVAL_OPTION, $removal ? 'yes' : 'no', false );
+        $custom_zip = $enabled && isset( $_POST['allow_extension_zip'] ) &&
+            '1' === (string) wp_unslash( $_POST['allow_extension_zip'] );
+        update_option( JAI_Extensions::ZIP_OPTION, $custom_zip ? 'yes' : 'no', false );
         self::notice( $enabled ? 'warning' : 'success',
             $enabled ? 'Remote WordPress.org extension management ENABLED for this site. Protect your MCP server and site secret.' :
                 'Remote extension management disabled.' );
@@ -169,7 +172,7 @@ class JAI_Admin {
             <p>This capability is <strong>disabled by default</strong>. If enabled, your HMAC-authenticated
             MCP server may install and activate <strong>official WordPress.org</strong> plugins and themes on this site
             after explicit approval of an exact slug. The MCP also requires its own enable flag and site allowlist.
-            Deactivation and deletion require a separate opt-in below. No custom ZIP URLs or updates are supported. Installing extensions can change
+            Deactivation and deletion require a separate opt-in below. Custom ZIPs require separate opt-in and approved source/checksum; updates are not yet supported. Installing extensions can change
             website functionality; activating a theme may change the entire appearance.</p>
             <p><strong>Current status:</strong>
                 <?php echo JAI_Extensions::enabled() ? '<strong style="color:#b32d2e">Enabled</strong>' : '<strong>Disabled</strong>'; ?>
@@ -186,6 +189,10 @@ class JAI_Admin {
                     <?php checked( JAI_Extensions::removal_enabled() ); ?>>
                     Also allow approved plugin deactivation and inactive extension deletion. Backups cover files, not database data.</label></p>
                 <?php endif; ?>
+                <p><label><input type="checkbox" name="allow_extension_zip" value="1"
+                    <?php checked( JAI_Extensions::zip_enabled() ); ?>>
+                    Also allow explicitly approved custom ZIP installation from the MCP server's trusted sources.</label><br>
+                    <em>Custom packages contain executable code. Archive and PHP syntax checks do not certify that the code is safe. Only enable for sources you control and trust.</em></p>
                 <?php submit_button( 'Save extension management setting', 'secondary' ); ?>
             </form>
             <?php else : ?>

@@ -48,6 +48,8 @@ class JAI_REST {
         self::route( '/extensions/activate', 'extensions_activate' );
         self::route( '/extensions/deactivate', 'extensions_deactivate' );
         self::route( '/extensions/delete', 'extensions_delete' );
+        self::route( '/extensions/zip/inspect', 'extensions_zip_inspect' );
+        self::route( '/extensions/zip/install', 'extensions_zip_install' );
 
         self::route( '/elementor/document/get', 'elementor_get_document' );
         self::route( '/elementor/document/create', 'elementor_create_document' );
@@ -133,7 +135,8 @@ class JAI_REST {
                 'elementor_targeted_edits' => (bool) $elementor,
                 'extension_management' => true,
                 'extension_management_enabled' => JAI_Extensions::enabled(),
-                'extension_wordpress_org_only' => true,
+                'extension_wordpress_org_only' => ! JAI_Extensions::zip_enabled(),
+                'extension_custom_zip_enabled' => JAI_Extensions::zip_enabled(),
                 'extension_removal_enabled' => JAI_Extensions::removal_enabled(),
                 'woocommerce_products' => false,
                 'acf_write' => false,
@@ -250,6 +253,16 @@ class JAI_REST {
     public static function extensions_delete( WP_REST_Request $r ) {
         $p = self::json( $r );
         return JAI_Extensions::delete( $p['type'] ?? '', $p['slug'] ?? '', $p['confirmed'] ?? false );
+    }
+
+    public static function extensions_zip_inspect( WP_REST_Request $r ) {
+        $p = self::json( $r );
+        return JAI_Extensions::inspect_custom_zip( $p['type'] ?? '', $p['slug'] ?? '', $p['source_url'] ?? '' );
+    }
+
+    public static function extensions_zip_install( WP_REST_Request $r ) {
+        $p = self::json( $r );
+        return JAI_Extensions::install_custom_zip( $p['type'] ?? '', $p['slug'] ?? '', $p['source_url'] ?? '', $p['expected_sha256'] ?? '', $p['confirmed'] ?? false );
     }
 
     public static function elementor_get_document( WP_REST_Request $r ) {

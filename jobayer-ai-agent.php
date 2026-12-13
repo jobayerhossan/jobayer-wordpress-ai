@@ -26,6 +26,7 @@ require_once JAI_AGENT_DIR . 'includes/class-jai-content.php';
 require_once JAI_AGENT_DIR . 'includes/class-jai-rankmath-redirects.php';
 require_once JAI_AGENT_DIR . 'includes/class-jai-media.php';
 require_once JAI_AGENT_DIR . 'includes/class-jai-elementor.php';
+require_once JAI_AGENT_DIR . 'includes/class-jai-extension-zip.php';
 require_once JAI_AGENT_DIR . 'includes/class-jai-extensions.php';
 require_once JAI_AGENT_DIR . 'includes/class-jai-registry.php';
 require_once JAI_AGENT_DIR . 'includes/class-jai-rest.php';
