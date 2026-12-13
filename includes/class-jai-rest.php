@@ -41,6 +41,14 @@ class JAI_REST {
         self::route( '/media/alt/update', 'update_media_alt' );
         self::route( '/media/alt/rollback', 'rollback_media_alt' );
 
+        // Official WordPress.org extensions; further guarded by site-admin opt-in.
+        self::route( '/extensions/list', 'extensions_list' );
+        self::route( '/extensions/inspect', 'extensions_inspect' );
+        self::route( '/extensions/install', 'extensions_install' );
+        self::route( '/extensions/activate', 'extensions_activate' );
+        self::route( '/extensions/deactivate', 'extensions_deactivate' );
+        self::route( '/extensions/delete', 'extensions_delete' );
+
         self::route( '/elementor/document/get', 'elementor_get_document' );
         self::route( '/elementor/document/create', 'elementor_create_document' );
         self::route( '/elementor/document/update', 'elementor_update_document' );
@@ -123,6 +131,10 @@ class JAI_REST {
                 'elementor_write' => (bool) $elementor,
                 'elementor_json_import_export' => (bool) $elementor,
                 'elementor_targeted_edits' => (bool) $elementor,
+                'extension_management' => true,
+                'extension_management_enabled' => JAI_Extensions::enabled(),
+                'extension_wordpress_org_only' => true,
+                'extension_removal_enabled' => JAI_Extensions::removal_enabled(),
                 'woocommerce_products' => false,
                 'acf_write' => false,
                 'arbitrary_sql' => false,
@@ -209,6 +221,35 @@ class JAI_REST {
     public static function rollback_media_alt( WP_REST_Request $r ) {
         $p = self::json( $r );
         return JAI_Media::rollback_alt( $p['change_id'] ?? '', $p['expected_revision_hash'] ?? '' );
+    }
+
+    public static function extensions_list() {
+        return JAI_Extensions::status();
+    }
+
+    public static function extensions_inspect( WP_REST_Request $r ) {
+        $p = self::json( $r );
+        return JAI_Extensions::inspect( $p['type'] ?? '', $p['slug'] ?? '' );
+    }
+
+    public static function extensions_install( WP_REST_Request $r ) {
+        $p = self::json( $r );
+        return JAI_Extensions::install( $p['type'] ?? '', $p['slug'] ?? '', $p['activate'] ?? false, $p['confirmed'] ?? false );
+    }
+
+    public static function extensions_activate( WP_REST_Request $r ) {
+        $p = self::json( $r );
+        return JAI_Extensions::activate( $p['type'] ?? '', $p['slug'] ?? '', $p['confirmed'] ?? false );
+    }
+
+    public static function extensions_deactivate( WP_REST_Request $r ) {
+        $p = self::json( $r );
+        return JAI_Extensions::deactivate( $p['slug'] ?? '', $p['confirmed'] ?? false );
+    }
+
+    public static function extensions_delete( WP_REST_Request $r ) {
+        $p = self::json( $r );
+        return JAI_Extensions::delete( $p['type'] ?? '', $p['slug'] ?? '', $p['confirmed'] ?? false );
     }
 
     public static function elementor_get_document( WP_REST_Request $r ) {
