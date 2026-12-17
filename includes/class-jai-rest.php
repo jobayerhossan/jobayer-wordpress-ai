@@ -17,6 +17,9 @@ class JAI_REST {
     }
 
     public static function register_routes() {
+        self::route( '/abilities/list', 'abilities_list' );
+        self::route( '/abilities/info', 'abilities_info' );
+        self::route( '/abilities/execute', 'abilities_execute' );
         self::route( '/site', 'site_info', WP_REST_Server::READABLE );
         self::route( '/files/read', 'read_file' );
         self::route( '/files/search', 'search_code' );
@@ -73,6 +76,16 @@ class JAI_REST {
     private static function json( WP_REST_Request $request ) {
         $params = $request->get_json_params();
         return is_array( $params ) ? $params : array();
+    }
+
+    public static function abilities_list( WP_REST_Request $r ) {
+        return JAI_Abilities::listing();
+    }
+    public static function abilities_info( WP_REST_Request $r ) {
+        return JAI_Abilities::info( self::json( $r )['ability_name'] ?? '' );
+    }
+    public static function abilities_execute( WP_REST_Request $r ) {
+        return JAI_Abilities::execute( self::json( $r ) );
     }
 
     public static function rankmath_redirect_list( WP_REST_Request $r ) {

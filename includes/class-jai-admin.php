@@ -5,6 +5,7 @@ class JAI_Admin {
     const DEFAULT_MCP_URL = 'https://mcp.jobayerhossan.com';
 
     public static function init() {
+        add_action( 'admin_post_jai_save_abilities', array( __CLASS__, 'save_abilities' ) );
         add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
         add_action( 'admin_post_jai_rotate_secret', array( __CLASS__, 'rotate_secret' ) );
         add_action( 'admin_post_jai_connect_mcp', array( __CLASS__, 'connect_mcp' ) );
@@ -112,6 +113,13 @@ class JAI_Admin {
         exit;
     }
 
+    public static function save_abilities() {
+        if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'Unauthorized.' ); }
+        check_admin_referer( 'jai_save_abilities' );
+        update_option( 'jai_abilities_user', isset( $_POST['allow_abilities'] ) ? get_current_user_id() : 0, false );
+        wp_safe_redirect( admin_url( 'tools.php?page=jobayer-ai-agent' ) ); exit;
+    }
+
     public static function rotate_secret() {
         if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'Unauthorized.' ); }
         check_admin_referer( 'jai_rotate_secret' );
@@ -208,6 +216,13 @@ class JAI_Admin {
             <p><em>Extension management requires an administrator with plugin/theme installation privileges on a single-site WordPress installation.</em></p>
             <?php endif; ?>
 
+            <h2>WordPress abilities</h2>
+            <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+                <input type="hidden" name="action" value="jai_save_abilities">
+                <?php wp_nonce_field( 'jai_save_abilities' ); ?>
+                <label><input type="checkbox" name="allow_abilities" value="1" <?php checked( (int) get_option( 'jai_abilities_user' ), get_current_user_id() ); ?>> Allow the authenticated MCP to execute explicitly exposed abilities using my WordPress permissions. Writes require confirmation.</label>
+                <?php submit_button( 'Save abilities permission', 'secondary' ); ?>
+            </form>
             <h2>Safety</h2>
             <p>Code edits are limited to theme/plugin source files, PHP changes are syntax checked, and connector changes use encrypted backups and rollback. Arbitrary SQL and shell execution are not exposed.</p>
 
